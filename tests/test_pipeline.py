@@ -136,9 +136,10 @@ def test_residual_quantiles_and_scenarios():
     res = np.array([-1.0, 0.0, 1.0])
     assert np.allclose(B.residual_quantiles(res, 2), [-0.5, 0.5])
     shares = np.array([[0.5, 0.5], [1.0, 0.0]])
-    scen = B.demand_scenarios(99.0, np.zeros(3), shares, 4, np.random.default_rng(0))
-    # zero residuals: every total is 99; shares alternate between the two analogue rows
-    assert sorted(map(tuple, scen.tolist())) == [(50, 50), (50, 50), (99, 0), (99, 0)]
+    scen = B.demand_scenarios(100.0, np.zeros(3), shares, 4, np.random.default_rng(0))
+    # zero residuals: every total is 100; shares alternate between the two analogue rows
+    # (an odd total would put half of it on a rounding edge that differs between CPUs)
+    assert sorted(map(tuple, scen.tolist())) == [(50, 50), (50, 50), (100, 0), (100, 0)]
     scen = B.demand_scenarios(99.0, np.array([np.log(0.5), np.log(2.0)]), np.array([[1.0, 0.0]]), 2, np.random.default_rng(0))
     # quantiles 0.25 and 0.75 of the two residuals: log(0.5)+0.25*log 4 and log(0.5)+0.75*log 4
     assert scen[:, 0].tolist() == [int(np.rint(100 * 0.5 * 4 ** 0.25 - 1)), int(np.rint(100 * 0.5 * 4 ** 0.75 - 1))]

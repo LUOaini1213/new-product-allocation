@@ -9,13 +9,19 @@ Two decisions a product team takes for every launch, written as explicit, testab
 | Result | Value | Source |
 |---|---|---|
 | Launches identified / held out | 822 / 437 | `results/launches.json` funnel.launches; `results/forecast.json` test_launches |
-| Best pre-launch method: median of nearest analogues, MALE | 1.147 [1.053, 1.245] vs global median 1.239 | `results/forecast.json` pre_launch.analogues_k10.male |
-| Gradient boosting, MALE | 1.235 [1.136, 1.334] (worse vs the best simple method) | `results/forecast.json` pre_launch.gradient_boosting.male |
+| Pre-launch forecast, method chosen on training launches only (rule E2), MALE | 1.175 vs global median 1.239: -0.065 [-0.134, 0.007], not distinguishable | `results/forecast.json` comparisons.selected_vs_global_median |
+| Lowest MALE on the held-out launches, picked with hindsight: median of nearest analogues | 1.147 [1.053, 1.245] | `results/forecast.json` pre_launch.analogues_k10.male |
+| Gradient boosting, MALE | 1.235 [1.136, 1.334] (not distinguishable vs rule E2, worse vs the hindsight pick) | `results/forecast.json` pre_launch.gradient_boosting.male |
 | 80% prediction interval, coverage on held-out launches | 82.6% [78.8%, 85.9%] | `results/forecast.json` interval_coverage.selected |
-| After 2 weeks of sales: Bass + prior vs curve ratio, MALE of remaining demand | 0.744 vs 0.800 | `results/forecast.json` post_launch.2.methods |
+| After 2 weeks of sales: Bass + prior vs curve ratio, MALE of remaining demand | 0.744 vs 0.800: -0.055 [-0.090, -0.021], better ([-0.119, 0.008] with whole launch months resampled) | `results/forecast.json` post_launch.2.methods |
 | MIP and marginal allocation agree (objective) | 437 of 437 launches | `results/allocation.json` mip_check |
 | Newsvendor vs proportional: value | +0.95% [+0.61%, +1.30%] | `results/allocation.json` policies.newsvendor.value_gain_vs_proportional |
 | Two-stage newsvendor vs proportional: value / fill rate / stock stranded in channels | +5.3% / -2.5 pp / -40.3% | `results/allocation.json` policies.newsvendor_two_stage |
+| The same value gains when DC stock is worth no more than stranded stock (30% of price): two-stage / one-shot | +0.25% [-0.20%, +0.69%] / +0.74% [+0.41%, +1.06%] | `results/allocation.json` sensitivity, dc_value |
+
+- Forecast: rule E2, which chooses the method from training launches only, is not distinguishable from the global median. The rule itself was changed once after its first held-out result (see Limitations).
+- Allocation: salvage, DC value and shipping costs are assumptions. The two-stage gain depends on DC stock being worth more than stranded stock; without that it falls below the one-shot split.
+- Data: one UK giftware retailer; countries stand in for channels and one of them (United Kingdom) holds 77.3% of held-out demand; recorded sales are treated as demand.
 
 ## Data and licence
 
@@ -44,7 +50,7 @@ Launch curves are weekly units per channel for weeks 1-12. Median launch: 468 un
 
 ## A. Pre-launch forecast
 
-Target: units sold in weeks 1-12 after the first sale. 437 held-out launches (384,535 units) over 9 monthly origins from 2011-01-01 to 2011-09-01; at each origin the models see only launches whose whole horizon had already ended (rule E1). MALE = mean absolute error of log(1 + units); intervals are 95% bootstrap intervals over launches (2,000 resamples).
+Target: units sold in weeks 1-12 after the first sale. 437 held-out launches (384,535 units) over 9 monthly origins from 2011-01-01 to 2011-09-01; at each origin the models see only launches whose whole horizon had already ended (rule E1). MALE = mean absolute error of log(1 + units); intervals are 95% bootstrap intervals over launches (2,000 resamples). Launches of one month share a training set and a season, so differences are also given with whole launch months resampled; with only 9 months that interval is itself rough.
 
 | Method | MALE | WAPE | Bias |
 |---|---|---|---|
@@ -61,9 +67,10 @@ Target: units sold in weeks 1-12 after the first sale. 437 held-out launches (38
 
 What the table says, plainly:
 
-- The best simple method is the median of the 10 nearest analogues. Against the global median its MALE differs by -0.092 [-0.157, -0.025]: better.
-- **Gradient boosting does not beat the simple methods.** Against the best simple method its MALE differs by +0.087 [0.010, 0.168] (worse); against the global median by -0.005 [-0.098, 0.083] (not distinguishable).
-- Adding calendar features (launch month, days to Christmas) to the boosting model changes MALE by +0.440 [0.336, 0.546] (worse): each training set spans less than one year, so the model extrapolates to months it has never seen.
+- **Rule E2, which chooses the method from training launches only, is not distinguishable from the global median**: MALE differs by -0.065 [-0.134, 0.007], or [-0.233, 0.060] when whole launch months are resampled, which includes zero.
+- With hindsight, the best simple method is the median of the 10 nearest analogues. Against the global median its MALE differs by -0.092 [-0.157, -0.025] (better), but [-0.255, 0.021] when whole launch months are resampled, which includes zero. It is named best on the same held-out launches it is scored on, so this difference is optimistic.
+- **Gradient boosting does not beat the simple methods.** Against the best simple method its MALE differs by +0.087 [0.010, 0.168] (worse); against rule E2 by +0.060 [-0.015, 0.139] (not distinguishable); against the global median by -0.005 [-0.098, 0.083] (not distinguishable).
+- Adding calendar features (launch month, days to Christmas) to the boosting model changes MALE by +0.440 [0.336, 0.546] (worse): a likely reason is that the training launches cover about one year of launch dates at most, so a calendar effect cannot be told apart from the trend over that year.
 - Choosing the method by random-fold cross-validation would have picked the calendar boosting model for 305 of 437 launches and given MALE 1.525. The forward-chaining rule E2 picks the analogue median for 408 launches and gives 1.175 (difference -0.350 [-0.462, -0.240], better). The first version of this project used random folds; the rule was changed after that result was seen on the held-out launches, which is disclosed under Limitations.
 - Even the best method is rough: a MALE of 1.147 is a typical error factor of about e^1.147, and WAPE is 75%.
 
@@ -95,8 +102,8 @@ Target: units in the weeks after week k up to week 12, given sales in weeks 1-k.
 | Bass, scale from sales + prior | 0.744 [0.675, 0.821] | 0.661 [0.603, 0.724] | 0.466 [0.424, 0.511] | 0.462 [0.428, 0.498] |
 
 - The fitted imitation coefficient q sits at its lower bound (0.000001) at every origin, with p between 0.051 and 0.086: the average launch curve here is front-loaded with no later hump, so the Bass curve collapses to plain exponential saturation.
-- Bass with the scale taken from sales alone vs the best simple update (curve ratio): MALE difference +0.006 [-0.002, 0.014] at k = 2 (not distinguishable) and +0.012 [0.003, 0.021] at k = 4 (worse).
-- Bass with the pre-launch forecast as a prior: -0.055 [-0.090, -0.021] at k = 2 (better), -0.007 [-0.031, 0.015] at k = 4 (not distinguishable). The weight on sales is between 0.72 and 0.86, so the prior only matters while very little has been sold.
+- Bass with the scale taken from sales alone vs the best simple update (curve ratio): MALE difference +0.006 [-0.002, 0.014] at k = 2 (not distinguishable) and +0.012 [0.003, 0.021] at k = 4 (worse, but [-0.015, 0.036] when whole launch months are resampled, which includes zero).
+- Bass with the pre-launch forecast as a prior: -0.055 [-0.090, -0.021] at k = 2 (better, but [-0.119, 0.008] when whole launch months are resampled, which includes zero), -0.007 [-0.031, 0.015] at k = 4 (not distinguishable). The weight on sales is between 0.72 and 0.86, so the prior only matters while very little has been sold.
 - Any update from real sales is far better than staying with the pre-launch forecast.
 
 ## B. Channel allocation of a limited first batch
@@ -122,21 +129,21 @@ Reading it plainly:
 
 - **Stock level, not the split, limits the fill rate.** Even with hindsight the same stock fills 51.0% of demand, because the forecast that sets the stock is rough. Proportional allocation already reaches 46.9%.
 - **The optimised one-shot split is a small gain.** Same stock, everything shipped: +0.74% value [+0.41%, +1.06%], fill rate +0.2 pp [-0.1, +0.5] pp. Allowed to keep cases at the DC: +0.95% value, fill rate -0.5 pp, stranded stock -5.1%. It is better on 299 launches and worse on 136.
-- **Holding a reserve and re-allocating after week 4 is the larger lever, with a cost.** Keeping 30% at the DC and shipping it after the review gives +5.3% value [+4.4%, +6.2%] and -40.3% stock stranded in channels, but the fill rate moves by -2.5 pp [-3.2, -1.9] pp: fast sellers run out before the review. The proportional two-stage variant gains only +0.39%.
-- **That gain rests on one assumption.** When DC stock is valued no higher than stranded stock (30% of price), the two-stage gain is +0.25% [-0.20%, +0.69%].
+- **Holding a reserve and re-allocating after week 4 gives the larger gain at the assumed DC value, with a cost.** Keeping 30% at the DC and shipping it after the review gives +5.3% value [+4.4%, +6.2%] and -40.3% stock stranded in channels, but the fill rate moves by -2.5 pp [-3.2, -1.9] pp: fast sellers run out before the review. With whole launch months resampled the value gain is [+2.9%, +7.2%] here and [+0.28%, +1.60%] for the one-shot split. The proportional two-stage variant gains only +0.39%.
+- **That gain rests on one assumption.** When DC stock is valued no higher than stranded stock (30% of price), the two-stage gain is +0.25% [-0.20%, +0.69%], against +0.74% [+0.41%, +1.06%] for the one-shot newsvendor split: the ranking of the two policies reverses.
 - The scenario model is optimistic: the newsvendor allocation realised 91.8% of the value its own scenarios promised (92.5% for the proportional allocation under the same scenarios).
 
-Average first shipment by channel (share of stock) next to the realised demand share:
+First shipment by channel (units shipped / units of stock) next to the realised demand share (units), both pooled over the held-out launches:
 
 | Channel | Demand share | Proportional | Newsvendor |
 |---|---|---|---|
-| United Kingdom | 77.3% | 82.3% | 88.9% |
-| EIRE | 3.0% | 3.3% | 3.0% |
-| Germany | 3.0% | 2.0% | 1.1% |
-| France | 2.3% | 2.9% | 0.8% |
-| Netherlands | 5.1% | 3.6% | 1.4% |
-| Other Europe | 4.3% | 4.1% | 2.1% |
-| Rest of World | 4.9% | 1.8% | 0.2% |
+| United Kingdom | 77.3% | 82.7% | 89.1% |
+| EIRE | 3.0% | 2.8% | 2.3% |
+| Germany | 3.0% | 2.0% | 1.2% |
+| France | 2.3% | 3.0% | 0.9% |
+| Netherlands | 5.1% | 3.6% | 1.7% |
+| Other Europe | 4.3% | 3.9% | 2.0% |
+| Rest of World | 4.9% | 1.9% | 0.2% |
 
 Cost of the business rules (newsvendor, realised value, relative to no A2/A3 rules): minimum only +0.02% (GBP 0.17 per launch); maximum share only -0.17%; both -0.19%. A negative cost means the rule raised realised value in this back-test: with the cap the newsvendor allocation leaves 8,915 units at the DC against 1,174 without any rule, and DC stock is valued above stranded stock.
 
@@ -160,7 +167,7 @@ Sensitivity (one parameter changed at a time; value gain vs proportional allocat
 
 ## Verification
 
-- 131 offline tests (network access is blocked in `tests/conftest.py`), including hand-checked cases for every rule in `docs/rules.md`.
+- 134 offline tests (network access is blocked in `tests/conftest.py`), including hand-checked cases for every rule in `docs/rules.md`.
 - Mutation testing (`scripts/mutate.py`, hand-written mutants of the rule code): the control mutant was killed first; first run 76 of 86 mutants killed (10 survived), final run 86 of 86 after adding tests for the survivors. Both runs are recorded in `results/mutation.json`.
 - `README.md`, `docs/rules.md` and `docs/decision_brief.md` are generated by `scripts/make_docs.py`; tests regenerate them, compare them with the committed files and trace every printed number to `results/*.json`.
 
@@ -169,6 +176,7 @@ Sensitivity (one parameter changed at a time; value gain vs proportional allocat
 ```
 python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt   # Windows; use .venv/bin/python elsewhere
 python -m pytest                      # offline; uses data/derived and results only
+python -m pytest -m slow              # re-runs the pipeline in memory and compares it with results/ (minutes)
 python scripts/run_pipeline.py        # re-runs forecasts and the allocation back-test from data/derived
 python scripts/make_docs.py           # regenerates README.md, docs/rules.md, docs/decision_brief.md
 python scripts/mutate.py              # mutation testing
@@ -179,7 +187,7 @@ python -I scripts/fetch_data.py && python -I scripts/prepare_data.py   # optiona
 
 - The data are one giftware retailer whose customers are largely wholesalers; countries stand in for sales channels and one of them holds most of the demand. Nothing here is evidence about any other company or product category.
 - Recorded sales are treated as demand. Stock-outs at the retailer are not visible in the data, so true demand may have been higher.
-- Prices, salvage value, DC value and shipping costs in the allocation model are assumptions; the sensitivity table shows how much the conclusions move with them, and the two-stage gain mostly disappears when DC stock is not worth more than stranded stock.
+- Prices, salvage value, DC value and shipping costs in the allocation model are assumptions; the sensitivity table shows how much the conclusions move with them, and the two-stage gain mostly disappears, and falls below the one-shot gain, when DC stock is not worth more than stranded stock.
 - The case-pack size is a proxy (the most frequent order quantity inside the horizon); it is used for rounding only, never as a forecasting feature.
 - The launch price is read from the invoices of week 1 as a stand-in for a list price that would be known before launch; it is a forecasting feature.
 - A product first sold after the burn-in may still be a relaunch from before the data window; the three re-code checks cannot see that. The successor check (L5) found no case, which may also mean its thresholds are too strict.
@@ -187,16 +195,17 @@ python -I scripts/fetch_data.py && python -I scripts/prepare_data.py   # optiona
 - Forward-chaining validation inside the training set has no gap between its own training and validation launches, unlike the real origin; interval calibration may be slightly optimistic.
 - The two-stage review forecasts remaining demand from recorded sales, which are censored when a channel has sold out; it does not correct for that.
 - The first-stage shipment of the two-stage policy is a heuristic (one-shot marginal allocation on the non-reserved stock), not an optimal two-stage stochastic programme.
-- The GitHub Actions workflow has not been run: this repository is local only. The reproduction test of the full pipeline is marked slow and is not part of the default run.
+- The reproduction test of the full pipeline starts from `data/derived` and is marked slow: `python -m pytest` leaves it out, GitHub Actions runs it as a second step. Rebuilding `data/derived` from the raw UCI file is not part of CI.
+- Results that involve gradient boosting are not bit-identical across CPUs: rounding in the last bits can move a tree split. Rule E2 chose a boosting model at one origin, so its scores and the allocation figures move slightly as well. The reproduction test allows bounded differences there (`tests/test_reproduce.py`) and requires every interval to stay on the same side of zero.
 
 ## 中文摘要
 
 个人项目，使用公开数据（UCI Online Retail II，CC BY 4.0），与任何公司无关。把“新品预测”和“渠道分货”两个决策写成可量化、可验证的规则：
 
 - 新品识别：在 4,700 个商品编码中，经预热期与三项换码检查，识别出 822 个新品，其中 437 个按上市月份滚动留出做评测，训练只用已走完 12 周的新品。
-- 上市前预测：相似品（文本+价格最近的 10 个）中位数最好，对数误差 MALE 1.147，全局中位数为 1.239；梯度提升为 1.235，没有胜过简单基线。80% 预测区间在留出集上的实际覆盖率为 82.6%，但区间很宽。
+- 上市前预测：只看训练集选方法的规则 E2，对数误差 MALE 1.175，全局中位数为 1.239，与全局中位数分不出高下（差值 -0.065，区间 [-0.134, 0.007]）；事后看最好的是相似品（文本+价格最近的 10 个）中位数，MALE 1.147；梯度提升为 1.235，没有胜过简单基线。80% 预测区间在留出集上的实际覆盖率为 82.6%，但区间很宽。
 - 上市后更新：有 2 周销量后，带先验的 Bass 更新 MALE 为 0.744，曲线比例法为 0.800。
-- 渠道分货：按期望边际价值分配（报童模型），与 MIP 精确解在 437 / 437 个新品上目标值一致；相对“按历史占比分货”，一次性分货价值 +0.95%；留 30% 库存、第 4 周后补货的两阶段策略价值 +5.3%、渠道滞留库存 -40.3%，但满足率 -2.5 pp。
+- 渠道分货：按期望边际价值分配（报童模型），与 MIP 精确解在 437 / 437 个新品上目标值一致；相对“按历史占比分货”，一次性分货价值 +0.95%；留 30% 库存、第 4 周后补货的两阶段策略价值 +5.3%、渠道滞留库存 -40.3%，但满足率 -2.5 pp；若在仓库存并不比滞留库存更值钱，两阶段增益只剩 +0.25%，一次性分货为 +0.74%。
 - 局限：成本参数为假设值；销量被当作需求；单一零售商数据，国家分组充当渠道；模型选择规则在看到留出结果后改过一次（已在英文局限中说明）。
 
 ## Licence

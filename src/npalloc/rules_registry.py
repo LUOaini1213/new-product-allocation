@@ -81,8 +81,8 @@ RULES = [
          affects=["forecast.json:post_launch.2.methods.bass_bayes.male", "forecast.json:post_launch.4.methods.bass_bayes.male"]),
     dict(id="M1", group="Metrics", statement="WAPE = sum |F - A| / sum A; MALE = mean |log(1 + F) - log(1 + A)|; bias = sum (F - A) / sum A.",
          params=[], tests=["test_forecast.py::test_metrics_hand_cases"], affects=["forecast.json:pre_launch.analogues_k10.wape"]),
-    dict(id="M2", group="Metrics", statement="Intervals on metrics and on differences between methods or policies are percentile bootstrap intervals over launches (paired when two methods are compared).",
-         params=["forecast.bootstrap_reps", "forecast.ci_level"], tests=["test_forecast.py::test_bootstrap_ci_is_deterministic_and_brackets"], affects=["forecast.json:pre_launch.analogues_k10.male_ci", "allocation.json:policies.newsvendor.value_gain_ci"]),
+    dict(id="M2", group="Metrics", statement="Intervals on metrics and on differences between methods or policies are percentile bootstrap intervals over launches (paired when two methods are compared); differences are also given with whole launch months resampled.",
+         params=["forecast.bootstrap_reps", "forecast.ci_level"], tests=["test_forecast.py::test_bootstrap_ci_is_deterministic_and_brackets", "test_forecast.py::test_group_bootstrap_redraws_whole_months"], affects=["forecast.json:pre_launch.analogues_k10.male_ci", "allocation.json:policies.newsvendor.value_gain_ci"]),
     dict(id="M3", group="Metrics", statement="Interval coverage is reported with a Wilson score interval and compared with the nominal level.",
          params=["forecast.pi_coverage"], tests=["test_forecast.py::test_wilson_interval"], affects=["forecast.json:interval_coverage.selected.wilson_ci"]),
     # ------------------------------------------------------- allocation

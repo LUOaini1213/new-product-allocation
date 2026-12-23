@@ -19,6 +19,35 @@
       "United Kingdom": 0.7733262251810629
     },
     "demand_units": 384535.0,
+    "first_shipment_unit_share": {
+      "newsvendor": {
+        "EIRE": 0.023419901947793826,
+        "France": 0.008566317742149198,
+        "Germany": 0.011577447992579834,
+        "Netherlands": 0.01661256128262886,
+        "Other Europe": 0.020475023188021732,
+        "Rest of World": 0.0019875447197561947,
+        "United Kingdom": 0.8905293494103618
+      },
+      "oracle": {
+        "EIRE": 0.03228103882337353,
+        "France": 0.00895057638796873,
+        "Germany": 0.01858354312972042,
+        "Netherlands": 0.01761627136610574,
+        "Other Europe": 0.013667682522856764,
+        "Rest of World": 0.014406386643699483,
+        "United Kingdom": 0.5508943951238903
+      },
+      "proportional": {
+        "EIRE": 0.028438452365178217,
+        "France": 0.03026036835828806,
+        "Germany": 0.020388896250165628,
+        "Netherlands": 0.036252815688352986,
+        "Other Europe": 0.03876043460977872,
+        "Rest of World": 0.01910030475685703,
+        "United Kingdom": 0.8267987279713793
+      }
+    },
     "launches": 437,
     "launches_stock_below_demand": 197,
     "mean_first_shipment_share": {
@@ -58,7 +87,7 @@
     "max_relative_gap": 6.33127611099561e-16,
     "objective_agree": 437,
     "scenarios": 200,
-    "seconds": 287.7,
+    "seconds": 19.7,
     "tolerance": 1e-06
   },
   "params": {
@@ -138,6 +167,10 @@
         0.00605630506077052,
         0.012992553505000028
       ],
+      "value_gain_ci_month": [
+        0.002751975941583845,
+        0.01598197429992308
+      ],
       "value_gain_significant": true,
       "value_gain_vs_proportional": 0.009459584943220191,
       "value_per_launch": 991.2552900457666,
@@ -168,6 +201,10 @@
       "value_gain_ci": [
         0.004128550799955438,
         0.010587010362613135
+      ],
+      "value_gain_ci_month": [
+        0.001603317832663714,
+        0.013443319693979458
       ],
       "value_gain_significant": true,
       "value_gain_vs_proportional": 0.007382676938644236,
@@ -200,6 +237,10 @@
         0.04425874214743727,
         0.062469456316512184
       ],
+      "value_gain_ci_month": [
+        0.02910580492148919,
+        0.07198405108693061
+      ],
       "value_gain_significant": true,
       "value_gain_vs_proportional": 0.052951029367490084,
       "value_per_launch": 1033.9624226544622,
@@ -230,6 +271,10 @@
       "value_gain_ci": [
         0.1850335354937291,
         0.22694926166362345
+      ],
+      "value_gain_ci_month": [
+        0.16386734062934225,
+        0.23412131697098415
       ],
       "value_gain_significant": true,
       "value_gain_vs_proportional": 0.2049395654787157,
@@ -276,6 +321,10 @@
       "value_gain_ci": [
         0.0017514706692324405,
         0.006149280118468637
+      ],
+      "value_gain_ci_month": [
+        0.0006588674618296093,
+        0.006919290669212576
       ],
       "value_gain_significant": true,
       "value_gain_vs_proportional": 0.003906815333518902,

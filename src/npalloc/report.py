@@ -40,6 +40,7 @@ POLICY_LABEL = {
     "newsvendor_two_stage": "Newsvendor, two-stage",
     "oracle": "Hindsight (upper bound)",
 }
+ZH_VERDICT = {"better": "优于全局中位数", "worse": "不如全局中位数", "not distinguishable": "与全局中位数分不出高下"}
 PARAM_LABEL = {"stock_ratio": "Stock / forecast", "salvage": "Salvage value", "dc_value": "DC stock value", "ship_cost_scale": "Shipping cost x"}
 
 
@@ -93,6 +94,13 @@ def verdict(diff: dict, metric: str = "male") -> str:
     return "not distinguishable"
 
 
+def month_ci(diff: dict, metric: str = "male") -> str:
+    """The same difference with whole launch months resampled (rule M2)."""
+    pair = diff[f"{metric}_ci_month"]
+    reading = "still excludes zero" if pair[0] > 0 or pair[1] < 0 else "includes zero"
+    return f"{ci(pair)} when whole launch months are resampled, which {reading}"
+
+
 def table(header: list[str], rows: list[list[str]]) -> str:
     out = ["| " + " | ".join(header) + " |", "|" + "|".join(["---"] * len(header)) + "|"]
     out += ["| " + " | ".join(r) + " |" for r in rows]
@@ -114,6 +122,8 @@ def facts(res: dict) -> dict:
     return {
         "best_simple": best,
         "gbm_vs_best": verdict(cmp_["gradient_boosting_vs_best_simple_by_male"]),
+        "gbm_vs_selected": verdict(cmp_["gradient_boosting_vs_selected"]),
+        "selected_vs_median": verdict(cmp_["selected_vs_global_median"]),
         "gbm_vs_median": verdict(cmp_["gradient_boosting_vs_global_median"]),
         "best_vs_median": verdict(cmp_["analogues_vs_global_median"]),
         "calendar_vs_plain": verdict(cmp_["calendar_vs_no_calendar_boosting"]),
@@ -141,18 +151,25 @@ def headline_rows(res: dict) -> list[list[str]]:
     pre, pol = fc["pre_launch"], al["policies"]
     cov = fc["interval_coverage"]["selected"]
     k = f["k_first"]
+    d_sel = fc["comparisons"]["selected_vs_global_median"]
+    d_upd = fc["post_launch"][k]["bass_bayes_vs_best_simple"]
+    dc_eq = f["dc_equal"]
     rows = [
         ["Launches identified / held out", f"{num(ln['funnel']['launches'])} / {num(fc['test_launches'])}",
          "`results/launches.json` funnel.launches; `results/forecast.json` test_launches"],
-        [f"Best pre-launch method: {METHOD_LABEL[best].lower()}, MALE",
-         f"{pre[best]['male']:.3f} {ci(pre[best]['male_ci'])} vs global median {pre['global_median']['male']:.3f}",
+        ["Pre-launch forecast, method chosen on training launches only (rule E2), MALE",
+         f"{pre['selected']['male']:.3f} vs global median {pre['global_median']['male']:.3f}: {d_sel['male']:+.3f} {ci(d_sel['male_ci'])}, {f['selected_vs_median']}",
+         "`results/forecast.json` comparisons.selected_vs_global_median"],
+        [f"Lowest MALE on the held-out launches, picked with hindsight: {METHOD_LABEL[best].lower()}",
+         f"{pre[best]['male']:.3f} {ci(pre[best]['male_ci'])}",
          f"`results/forecast.json` pre_launch.{best}.male"],
-        ["Gradient boosting, MALE", f"{pre['gradient_boosting']['male']:.3f} {ci(pre['gradient_boosting']['male_ci'])} ({f['gbm_vs_best']} vs the best simple method)",
+        ["Gradient boosting, MALE", f"{pre['gradient_boosting']['male']:.3f} {ci(pre['gradient_boosting']['male_ci'])} "
+         f"({f['gbm_vs_selected']} vs rule E2, {f['gbm_vs_best']} vs the hindsight pick)",
          "`results/forecast.json` pre_launch.gradient_boosting.male"],
         [f"{pct(cov['nominal'], 0)} prediction interval, coverage on held-out launches",
          f"{pct(cov['coverage'])} {ci_share(cov['wilson_ci'])}", "`results/forecast.json` interval_coverage.selected"],
         [f"After {k} weeks of sales: Bass + prior vs curve ratio, MALE of remaining demand",
-         f"{fc['post_launch'][k]['methods']['bass_bayes']['male']:.3f} vs {fc['post_launch'][k]['methods']['curve_ratio']['male']:.3f}",
+         f"{fc['post_launch'][k]['methods']['bass_bayes']['male']:.3f} vs {fc['post_launch'][k]['methods']['curve_ratio']['male']:.3f}: {d_upd['male']:+.3f} {ci(d_upd['male_ci'])}, {f['bayes_first']} ({ci(d_upd['male_ci_month'])} with whole launch months resampled)",
          f"`results/forecast.json` post_launch.{k}.methods"],
         ["MIP and marginal allocation agree (objective)", f"{num(al['mip_check']['objective_agree'])} of {num(al['mip_check']['launches'])} launches",
          "`results/allocation.json` mip_check"],
@@ -162,7 +179,31 @@ def headline_rows(res: dict) -> list[list[str]]:
          f"{spct(pol['newsvendor_two_stage']['value_gain_vs_proportional'])} / {pp(pol['newsvendor_two_stage']['fill_rate_gain_vs_proportional'])} / {spct(pol['newsvendor_two_stage']['stranded_change_vs_proportional'])}",
          "`results/allocation.json` policies.newsvendor_two_stage"],
     ]
+    if dc_eq is not None:
+        rows.append([
+            f"The same value gains when DC stock is worth no more than stranded stock ({pct(dc_eq['value'], 0)} of price): two-stage / one-shot",
+            f"{spct(dc_eq['newsvendor_two_stage']['value_gain_vs_proportional'], 2)} {ci_pct(dc_eq['newsvendor_two_stage']['value_gain_ci'], 2)} / "
+            f"{spct(dc_eq['newsvendor']['value_gain_vs_proportional'], 2)} {ci_pct(dc_eq['newsvendor']['value_gain_ci'], 2)}",
+            "`results/allocation.json` sensitivity, dc_value"])
     return rows
+
+
+def reading_lines(res: dict) -> list[str]:
+    """What was found and the main limits, printed directly under the headline table."""
+    fc, al = res["forecast"], res["allocation"]
+    f = facts(res)
+    names = al["channels"]
+    reading = {"better": "better than", "worse": "worse than"}.get(f["selected_vs_median"], "not distinguishable from")
+    out = [
+        f"- Forecast: rule E2, which chooses the method from training launches only, is {reading} the global median. "
+        "The rule itself was changed once after its first held-out result (see Limitations)."
+    ]
+    if f["dc_equal"] is not None:
+        eq = f["dc_equal"]
+        order = "falls below" if eq["newsvendor_two_stage"]["value"] < eq["newsvendor"]["value"] else "stays above"
+        out.append(f"- Allocation: salvage, DC value and shipping costs are assumptions. The two-stage gain depends on DC stock being worth more than stranded stock; without that it {order} the one-shot split.")
+    out.append(f"- Data: one UK giftware retailer; countries stand in for channels and one of them ({names[0]}) holds {pct(al['context']['demand_share'][names[0]])} of held-out demand; recorded sales are treated as demand.")
+    return out
 
 
 def forecast_section(res: dict) -> str:
@@ -175,6 +216,7 @@ def forecast_section(res: dict) -> str:
              f"analogues_k{fc['params']['analogue_k']}", "gradient_boosting", "gradient_boosting_calendar", "selected", "selected_random_cv"]
     rows = [[METHOD_LABEL[m], f"{pre[m]['male']:.3f} {ci(pre[m]['male_ci'])}", f"{pre[m]['wape']:.3f} {ci(pre[m]['wape_ci'])}", spct(pre[m]["bias"])] for m in order]
     d_gb, d_med, d_best = cmp_["gradient_boosting_vs_best_simple_by_male"], cmp_["gradient_boosting_vs_global_median"], cmp_["analogues_vs_global_median"]
+    d_rule, d_gs = cmp_["selected_vs_global_median"], cmp_["gradient_boosting_vs_selected"]
     d_cal, d_sel = cmp_["calendar_vs_no_calendar_boosting"], cmp_["selected_vs_selected_random_cv"]
     sel = fc["selected_method_launches"]
     sel_cv = fc["selected_method_launches_random_cv"]
@@ -183,18 +225,22 @@ def forecast_section(res: dict) -> str:
         f"({num(fc['test_units'])} units) over {fc['origins_count']} monthly origins from {fc['first_origin']} to {fc['last_origin']}; "
         f"at each origin the models see only launches whose whole horizon had already ended (rule E1). "
         f"MALE = mean absolute error of log(1 + units); intervals are {pct(fc['params']['ci_level'], 0)} bootstrap intervals over launches "
-        f"({num(fc['params']['bootstrap_reps'])} resamples).",
+        f"({num(fc['params']['bootstrap_reps'])} resamples). Launches of one month share a training set and a season, so differences are also given with whole launch months resampled; "
+        f"with only {fc['origins_count']} months that interval is itself rough.",
         "",
         table(["Method", "MALE", "WAPE", "Bias"], rows),
         "",
         "What the table says, plainly:",
         "",
-        f"- The best simple method is the median of the {fc['params']['analogue_k']} nearest analogues. Against the global median its MALE differs by "
-        f"{d_best['male']:+.3f} {ci(d_best['male_ci'])}: {f['best_vs_median']}.",
+        f"- **Rule E2, which chooses the method from training launches only, is {f['selected_vs_median']} from the global median**: MALE differs by "
+        f"{d_rule['male']:+.3f} {ci(d_rule['male_ci'])}, or {month_ci(d_rule)}.",
+        f"- With hindsight, the best simple method is the median of the {fc['params']['analogue_k']} nearest analogues. Against the global median its MALE differs by "
+        f"{d_best['male']:+.3f} {ci(d_best['male_ci'])} ({f['best_vs_median']}), but {month_ci(d_best)}. "
+        "It is named best on the same held-out launches it is scored on, so this difference is optimistic.",
         f"- **Gradient boosting does not beat the simple methods.** Against the best simple method its MALE differs by {d_gb['male']:+.3f} {ci(d_gb['male_ci'])} "
-        f"({f['gbm_vs_best']}); against the global median by {d_med['male']:+.3f} {ci(d_med['male_ci'])} ({f['gbm_vs_median']}).",
+        f"({f['gbm_vs_best']}); against rule E2 by {d_gs['male']:+.3f} {ci(d_gs['male_ci'])} ({f['gbm_vs_selected']}); against the global median by {d_med['male']:+.3f} {ci(d_med['male_ci'])} ({f['gbm_vs_median']}).",
         f"- Adding calendar features (launch month, days to Christmas) to the boosting model changes MALE by {d_cal['male']:+.3f} {ci(d_cal['male_ci'])} ({f['calendar_vs_plain']}): "
-        f"each training set spans less than one year, so the model extrapolates to months it has never seen.",
+        "a likely reason is that the training launches cover about one year of launch dates at most, so a calendar effect cannot be told apart from the trend over that year.",
         f"- Choosing the method by random-fold cross-validation would have picked the calendar boosting model for "
         f"{num(sel_cv.get('gradient_boosting_calendar', 0))} of {num(fc['test_launches'])} launches and given MALE {pre['selected_random_cv']['male']:.3f}. "
         f"The forward-chaining rule E2 picks the analogue median for {num(sel.get(best, 0))} launches and gives {pre['selected']['male']:.3f} "
@@ -260,8 +306,8 @@ def post_section(res: dict) -> str:
     out += [
         f"- {q_note}",
         f"- Bass with the scale taken from sales alone vs the best simple update (curve ratio): MALE difference {bf['male']:+.3f} {ci(bf['male_ci'])} at k = {kf} ({f['bass_first']}) "
-        f"and {bl['male']:+.3f} {ci(bl['male_ci'])} at k = {kl} ({f['bass_last']}).",
-        f"- Bass with the pre-launch forecast as a prior: {df['male']:+.3f} {ci(df['male_ci'])} at k = {kf} ({f['bayes_first']}), "
+        f"and {bl['male']:+.3f} {ci(bl['male_ci'])} at k = {kl} ({f['bass_last']}, but {month_ci(bl)}).",
+        f"- Bass with the pre-launch forecast as a prior: {df['male']:+.3f} {ci(df['male_ci'])} at k = {kf} ({f['bayes_first']}, but {month_ci(df)}), "
         f"{dl['male']:+.3f} {ci(dl['male_ci'])} at k = {kl} ({f['bayes_last']}). The weight on sales is between {bs['weight_min']:.2f} and {bs['weight_max']:.2f}, "
         "so the prior only matters while very little has been sold.",
         "- Any update from real sales is far better than staying with the pre-launch forecast.",
@@ -283,7 +329,7 @@ def allocation_section(res: dict) -> str:
         rows.append([POLICY_LABEL[p], pct(b["fill_rate"]), num(b["lost_units"]), pct(b["stranded_share_of_stock"]), num(b["leftover_dc_units"]),
                      num(b["value"]), gain, pct(b["value_share_of_oracle"])])
     nv, two, ship_all = pol["newsvendor"], pol["newsvendor_two_stage"], pol["newsvendor_ship_all"]
-    share_rows = [[n, pct(ctx["demand_share"][n]), pct(ctx["mean_first_shipment_share"]["proportional"][n]), pct(ctx["mean_first_shipment_share"]["newsvendor"][n])] for n in names]
+    share_rows = [[n, pct(ctx["demand_share"][n]), pct(ctx["first_shipment_unit_share"]["proportional"][n]), pct(ctx["first_shipment_unit_share"]["newsvendor"][n])] for n in names]
     sens_rows = []
     for s in al["sensitivity"]:
         sens_rows.append([PARAM_LABEL[s["parameter"]], f"{s['value']}", pct(s["proportional"]["fill_rate"]),
@@ -317,21 +363,24 @@ def allocation_section(res: dict) -> str:
         f"fill rate {pp(ship_all['fill_rate_gain_vs_proportional'])} {ci_pp(ship_all['fill_rate_gain_ci'])}. Allowed to keep cases at the DC: "
         f"{spct(nv['value_gain_vs_proportional'], 2)} value, fill rate {pp(nv['fill_rate_gain_vs_proportional'])}, stranded stock {spct(nv['stranded_change_vs_proportional'])}. "
         f"It is better on {num(nv['launches_better'])} launches and worse on {num(nv['launches_worse'])}.",
-        f"- **Holding a reserve and re-allocating after week {ap['review_week']} is the larger lever, with a cost.** Keeping {pct(ap['reserve_fraction'], 0)} at the DC and shipping it after "
+        f"- **Holding a reserve and re-allocating after week {ap['review_week']} gives the larger gain at the assumed DC value, with a cost.** Keeping {pct(ap['reserve_fraction'], 0)} at the DC and shipping it after "
         f"the review gives {spct(two['value_gain_vs_proportional'])} value {ci_pct(two['value_gain_ci'])} and {spct(two['stranded_change_vs_proportional'])} stock stranded in channels, "
         f"but the fill rate moves by {pp(two['fill_rate_gain_vs_proportional'])} {ci_pp(two['fill_rate_gain_ci'])}: fast sellers run out before the review. "
+        f"With whole launch months resampled the value gain is {ci_pct(two['value_gain_ci_month'])} here and {ci_pct(nv['value_gain_ci_month'], 2)} for the one-shot split. "
         f"The proportional two-stage variant gains only {spct(pol['proportional_two_stage']['value_gain_vs_proportional'], 2)}.",
     ]
     if dc_eq is not None:
         out.append(
             f"- **That gain rests on one assumption.** When DC stock is valued no higher than stranded stock ({pct(dc_eq['value'], 0)} of price), the two-stage gain is "
-            f"{spct(dc_eq['newsvendor_two_stage']['value_gain_vs_proportional'], 2)} {ci_pct(dc_eq['newsvendor_two_stage']['value_gain_ci'], 2)}."
+            f"{spct(dc_eq['newsvendor_two_stage']['value_gain_vs_proportional'], 2)} {ci_pct(dc_eq['newsvendor_two_stage']['value_gain_ci'], 2)}, "
+            f"against {spct(dc_eq['newsvendor']['value_gain_vs_proportional'], 2)} {ci_pct(dc_eq['newsvendor']['value_gain_ci'], 2)} for the one-shot newsvendor split: "
+            f"the ranking of the two policies {'reverses' if dc_eq['newsvendor_two_stage']['value'] < dc_eq['newsvendor']['value'] else 'holds'}."
         )
     out += [
         f"- The scenario model is optimistic: the newsvendor allocation realised {pct(nv['realised_over_expected'])} of the value its own scenarios promised "
         f"({pct(pol['proportional']['realised_over_expected'])} for the proportional allocation under the same scenarios).",
         "",
-        "Average first shipment by channel (share of stock) next to the realised demand share:",
+        "First shipment by channel (units shipped / units of stock) next to the realised demand share (units), both pooled over the held-out launches:",
         "",
         table(["Channel", "Demand share", "Proportional", "Newsvendor"], share_rows),
         "",
@@ -373,6 +422,8 @@ def render_readme(res: dict) -> str:
     nv, two = pol["newsvendor"], pol["newsvendor_two_stage"]
     cov = fc["interval_coverage"]["selected"]
     kf = f["k_first"]
+    d_rule = fc["comparisons"]["selected_vs_global_median"]
+    dc_eq = f["dc_equal"]
     names = al["channels"]
     parts = [
         FIRST_LINE,
@@ -386,6 +437,8 @@ def render_readme(res: dict) -> str:
         "## Headline results",
         "",
         table(["Result", "Value", "Source"], headline_rows(res)),
+        "",
+        *reading_lines(res),
         "",
         "## Data and licence",
         "",
@@ -450,6 +503,7 @@ def render_readme(res: dict) -> str:
         "```",
         "python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt   # Windows; use .venv/bin/python elsewhere",
         "python -m pytest                      # offline; uses data/derived and results only",
+        "python -m pytest -m slow              # re-runs the pipeline in memory and compares it with results/ (minutes)",
         "python scripts/run_pipeline.py        # re-runs forecasts and the allocation back-test from data/derived",
         "python scripts/make_docs.py           # regenerates README.md, docs/rules.md, docs/decision_brief.md",
         "python scripts/mutate.py              # mutation testing",
@@ -462,7 +516,7 @@ def render_readme(res: dict) -> str:
         "Nothing here is evidence about any other company or product category.",
         "- Recorded sales are treated as demand. Stock-outs at the retailer are not visible in the data, so true demand may have been higher.",
         "- Prices, salvage value, DC value and shipping costs in the allocation model are assumptions; the sensitivity table shows how much the conclusions move with them, "
-        "and the two-stage gain mostly disappears when DC stock is not worth more than stranded stock.",
+        "and the two-stage gain mostly disappears, and falls below the one-shot gain, when DC stock is not worth more than stranded stock.",
         "- The case-pack size is a proxy (the most frequent order quantity inside the horizon); it is used for rounding only, never as a forecasting feature.",
         "- The launch price is read from the invoices of week 1 as a stand-in for a list price that would be known before launch; it is a forecasting feature.",
         "- A product first sold after the burn-in may still be a relaunch from before the data window; the three re-code checks cannot see that. The successor check (L5) found no case, which may also mean its thresholds are too strict.",
@@ -471,19 +525,25 @@ def render_readme(res: dict) -> str:
         "- Forward-chaining validation inside the training set has no gap between its own training and validation launches, unlike the real origin; interval calibration may be slightly optimistic.",
         "- The two-stage review forecasts remaining demand from recorded sales, which are censored when a channel has sold out; it does not correct for that.",
         "- The first-stage shipment of the two-stage policy is a heuristic (one-shot marginal allocation on the non-reserved stock), not an optimal two-stage stochastic programme.",
-        "- The GitHub Actions workflow has not been run: this repository is local only. The reproduction test of the full pipeline is marked slow and is not part of the default run.",
+        "- The reproduction test of the full pipeline starts from `data/derived` and is marked slow: `python -m pytest` leaves it out, GitHub Actions runs it as a second step. "
+        "Rebuilding `data/derived` from the raw UCI file is not part of CI.",
+        "- Results that involve gradient boosting are not bit-identical across CPUs: rounding in the last bits can move a tree split. Rule E2 chose a boosting model at one origin, "
+        "so its scores and the allocation figures move slightly as well. The reproduction test allows bounded differences there (`tests/test_reproduce.py`) and requires every interval to stay on the same side of zero.",
         "",
         "## 中文摘要",
         "",
         f"个人项目，使用公开数据（UCI Online Retail II，{ds['source']['licence'].split(' (')[0]}），与任何公司无关。把“新品预测”和“渠道分货”两个决策写成可量化、可验证的规则：",
         "",
         f"- 新品识别：在 {num(fn['products'])} 个商品编码中，经预热期与三项换码检查，识别出 {num(fn['launches'])} 个新品，其中 {num(fc['test_launches'])} 个按上市月份滚动留出做评测，训练只用已走完 {fc['horizon_weeks']} 周的新品。",
-        f"- 上市前预测：相似品（文本+价格最近的 {fc['params']['analogue_k']} 个）中位数最好，对数误差 MALE {pre[best]['male']:.3f}，全局中位数为 {pre['global_median']['male']:.3f}；"
+        f"- 上市前预测：只看训练集选方法的规则 E2，对数误差 MALE {pre['selected']['male']:.3f}，全局中位数为 {pre['global_median']['male']:.3f}，"
+        f"{ZH_VERDICT[f['selected_vs_median']]}（差值 {d_rule['male']:+.3f}，区间 {ci(d_rule['male_ci'])}）；事后看最好的是相似品（文本+价格最近的 {fc['params']['analogue_k']} 个）中位数，MALE {pre[best]['male']:.3f}；"
         f"梯度提升为 {pre['gradient_boosting']['male']:.3f}，没有胜过简单基线。{pct(cov['nominal'], 0)} 预测区间在留出集上的实际覆盖率为 {pct(cov['coverage'])}，但区间很宽。",
         f"- 上市后更新：有 {kf} 周销量后，带先验的 Bass 更新 MALE 为 {fc['post_launch'][kf]['methods']['bass_bayes']['male']:.3f}，曲线比例法为 {fc['post_launch'][kf]['methods']['curve_ratio']['male']:.3f}。",
         f"- 渠道分货：按期望边际价值分配（报童模型），与 MIP 精确解在 {num(al['mip_check']['objective_agree'])} / {num(al['mip_check']['launches'])} 个新品上目标值一致；"
         f"相对“按历史占比分货”，一次性分货价值 {spct(nv['value_gain_vs_proportional'], 2)}；留 {pct(al['params']['reserve_fraction'], 0)} 库存、第 {al['params']['review_week']} 周后补货的两阶段策略价值 {spct(two['value_gain_vs_proportional'])}、"
-        f"渠道滞留库存 {spct(two['stranded_change_vs_proportional'])}，但满足率 {pp(two['fill_rate_gain_vs_proportional'])}。",
+        f"渠道滞留库存 {spct(two['stranded_change_vs_proportional'])}，但满足率 {pp(two['fill_rate_gain_vs_proportional'])}"
+        + (f"；若在仓库存并不比滞留库存更值钱，两阶段增益只剩 {spct(dc_eq['newsvendor_two_stage']['value_gain_vs_proportional'], 2)}，"
+           f"一次性分货为 {spct(dc_eq['newsvendor']['value_gain_vs_proportional'], 2)}。" if dc_eq else "。"),
         "- 局限：成本参数为假设值；销量被当作需求；单一零售商数据，国家分组充当渠道；模型选择规则在看到留出结果后改过一次（已在英文局限中说明）。",
         "",
         "## Licence",
@@ -554,6 +614,7 @@ def render_brief(res: dict) -> str:
     cov = fc["interval_coverage"]["selected"]
     kf = f["k_first"]
     post = fc["post_launch"][kf]["methods"]
+    d_rule = fc["comparisons"]["selected_vs_global_median"]
     dc_eq = f["dc_equal"]
     en = [
         "# Decision brief",
@@ -569,8 +630,10 @@ def render_brief(res: dict) -> str:
         "",
         "**Recommendations.**",
         "",
-        f"- Forecast before launch with the median of the {fc['params']['analogue_k']} most similar earlier launches (description text and price). MALE {pre[best]['male']:.3f} "
-        f"against {pre['global_median']['male']:.3f} for the global median and {pre['gradient_boosting']['male']:.3f} for gradient boosting: the complex model is not worth deploying here.",
+        f"- Forecast before launch with a simple method. The rule that chooses the method on past launches only gives MALE {pre['selected']['male']:.3f} against {pre['global_median']['male']:.3f} for the global median "
+        f"(difference {d_rule['male']:+.3f} {ci(d_rule['male_ci'])}, {f['selected_vs_median']}). It picks the median of the {fc['params']['analogue_k']} most similar earlier launches (description text and price) for "
+        f"{num(fc['selected_method_launches'].get(best, 0))} of {num(fc['test_launches'])} launches, which alone scores {pre[best]['male']:.3f} with hindsight. "
+        f"Gradient boosting scores {pre['gradient_boosting']['male']:.3f}: the complex model is not worth deploying here.",
         f"- Quote the forecast as a range. The {pct(cov['nominal'], 0)} interval covered {pct(cov['coverage'])} of held-out launches, and its upper bound is about {cov['median_width_ratio']:.0f} times its lower bound, "
         "so a single number hides most of the risk.",
         f"- Re-forecast as soon as {kf} weeks of sales exist: MALE of remaining demand falls from {post['prelaunch_only']['male']:.3f} (no update) to {post['bass_bayes']['male']:.3f} (Bass curve with the pre-launch forecast as prior); "
@@ -579,7 +642,7 @@ def render_brief(res: dict) -> str:
         f"The gain is small: one channel holds {pct(al['context']['demand_share'][al['channels'][0]])} of demand, so there is little to re-split.",
         f"- Keep {pct(ap['reserve_fraction'], 0)} of the batch at the DC and release it after week {ap['review_week']}: {spct(two['value_gain_vs_proportional'])} value and {spct(two['stranded_change_vs_proportional'])} stock stranded in channels, "
         f"at the price of a fill rate of {pct(two['fill_rate'])} instead of {pct(prop['fill_rate'])}."
-        + (f" If DC stock is worth no more than stranded stock the value gain is only {spct(dc_eq['newsvendor_two_stage']['value_gain_vs_proportional'], 2)}." if dc_eq else ""),
+        + (f" If DC stock is worth no more than stranded stock the value gain is only {spct(dc_eq['newsvendor_two_stage']['value_gain_vs_proportional'], 2)}, below the {spct(dc_eq['newsvendor']['value_gain_vs_proportional'], 2)} of the one-shot split: check that value before holding stock back." if dc_eq else ""),
         "",
         f"**What limits the result.** With stock set from the forecast, even a hindsight split fills {pct(pol['oracle']['fill_rate'])} of demand: the forecast, not the split, is the bottleneck. "
         "Cost parameters are assumptions; recorded sales stand in for demand.",
@@ -592,12 +655,14 @@ def render_brief(res: dict) -> str:
         "",
         "**建议。**",
         "",
-        f"- 上市前用最相似的 {fc['params']['analogue_k']} 个历史新品（品名文本+价格）的中位数做预测：MALE {pre[best]['male']:.3f}，全局中位数 {pre['global_median']['male']:.3f}，梯度提升 {pre['gradient_boosting']['male']:.3f}；复杂模型在这里不值得上线。",
+        f"- 上市前用简单方法预测：只看历史新品选方法的规则 MALE {pre['selected']['male']:.3f}，全局中位数 {pre['global_median']['male']:.3f}，{ZH_VERDICT[f['selected_vs_median']]}（差值 {d_rule['male']:+.3f}，区间 {ci(d_rule['male_ci'])}）；"
+        f"该规则在 {num(fc['test_launches'])} 个新品中有 {num(fc['selected_method_launches'].get(best, 0))} 个选用最相似的 {fc['params']['analogue_k']} 个历史新品（品名文本+价格）的中位数，后者事后看 MALE {pre[best]['male']:.3f}；"
+        f"梯度提升 {pre['gradient_boosting']['male']:.3f}，复杂模型在这里不值得上线。",
         f"- 预测要给区间：{pct(cov['nominal'], 0)} 区间在留出新品上的覆盖率为 {pct(cov['coverage'])}，上界约为下界的 {cov['median_width_ratio']:.0f} 倍，只报一个数会掩盖大部分风险。",
         f"- 有了 {kf} 周销量就重新预测：剩余需求的 MALE 从 {post['prelaunch_only']['male']:.3f}（不更新）降到 {post['bass_bayes']['male']:.3f}（带先验的 Bass 曲线），曲线比例法为 {post['curve_ratio']['male']:.3f}。",
         f"- 首批分货按期望边际价值而不是按历史占比：同样库存、同样业务规则下价值 {spct(nv['value_gain_vs_proportional'], 2)}（区间 {ci_pct(nv['value_gain_ci'], 2)}）；单一渠道占需求的 {pct(al['context']['demand_share'][al['channels'][0]])}，可重新分配的空间小，增益不大。",
         f"- 留 {pct(ap['reserve_fraction'], 0)} 在仓、第 {ap['review_week']} 周后按实际销量补货：价值 {spct(two['value_gain_vs_proportional'])}，渠道滞留库存 {spct(two['stranded_change_vs_proportional'])}，代价是满足率从 {pct(prop['fill_rate'])} 变为 {pct(two['fill_rate'])}。"
-        + (f"若在仓库存并不比滞留库存更值钱，价值增益只有 {spct(dc_eq['newsvendor_two_stage']['value_gain_vs_proportional'], 2)}。" if dc_eq else ""),
+        + (f"若在仓库存并不比滞留库存更值钱，价值增益只有 {spct(dc_eq['newsvendor_two_stage']['value_gain_vs_proportional'], 2)}，低于一次性分货的 {spct(dc_eq['newsvendor']['value_gain_vs_proportional'], 2)}，留仓前应先核实这个价值。" if dc_eq else ""),
         "",
         f"**限制。** 库存按预测设定时，即使事后最优的分法也只能满足 {pct(pol['oracle']['fill_rate'])} 的需求：瓶颈在预测，不在分货。成本参数为假设；销量被当作需求。",
         "",

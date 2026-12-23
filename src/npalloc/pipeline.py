@@ -257,8 +257,10 @@ def _metric_block(actual: np.ndarray, fc: dict[str, np.ndarray], idx: np.ndarray
     return out
 
 
-def _paired(actual: np.ndarray, f_a: np.ndarray, f_b: np.ndarray, idx: np.ndarray, level: float) -> dict:
-    """Difference metric(a) - metric(b) with a paired bootstrap interval (negative = a is better)."""
+def _paired(actual: np.ndarray, f_a: np.ndarray, f_b: np.ndarray, idx: np.ndarray, level: float, idx_month=None) -> dict:
+    """Difference metric(a) - metric(b) with a paired bootstrap interval (negative = a is better).
+
+    ``idx_month`` holds samples that redraw whole launch months (``*_ci_month``)."""
     out = {}
     for mname in ("wape", "male"):
         fn = M.METRICS[mname]
@@ -266,6 +268,8 @@ def _paired(actual: np.ndarray, f_a: np.ndarray, f_b: np.ndarray, idx: np.ndarra
         out[mname] = fn(actual, f_a) - fn(actual, f_b)
         out[f"{mname}_ci"] = [lo, hi]
         out[f"{mname}_significant"] = bool(hi < 0 or lo > 0)
+        if idx_month is not None:
+            out[f"{mname}_ci_month"] = list(M.bootstrap_ci(lambda r: fn(actual[r], f_a[r]) - fn(actual[r], f_b[r]), idx_month, level))
     return out
 
 
@@ -274,6 +278,7 @@ def summarise_forecasts(table: pd.DataFrame, params: dict, method_names: list[st
     actual = table["actual"].to_numpy(dtype=float)
     n = len(table)
     idx = M.bootstrap_indices(n, fp["bootstrap_reps"], fp["seed"])
+    idx_month = M.group_bootstrap_indices(table["origin"], fp["bootstrap_reps"], fp["seed"])
     fc = {name: table[f"f_{name}"].to_numpy() for name in method_names + ["selected", "selected_random_cv"]}
     level = fp["ci_level"]
     pre = _metric_block(actual, fc, idx, level)
@@ -283,15 +288,16 @@ def summarise_forecasts(table: pd.DataFrame, params: dict, method_names: list[st
     comparisons = {
         "best_simple_by_male": best_simple,
         "best_simple_by_wape": best_simple_wape,
-        "gradient_boosting_vs_best_simple_by_male": _paired(actual, fc["gradient_boosting"], fc[best_simple], idx, level),
-        "gradient_boosting_vs_best_simple_by_wape": _paired(actual, fc["gradient_boosting"], fc[best_simple_wape], idx, level),
-        "gradient_boosting_vs_global_median": _paired(actual, fc["gradient_boosting"], fc["global_median"], idx, level),
-        "calendar_vs_no_calendar_boosting": _paired(actual, fc["gradient_boosting_calendar"], fc["gradient_boosting"], idx, level),
-        "selected_vs_selected_random_cv": _paired(actual, fc["selected"], fc["selected_random_cv"], idx, level),
-        "selected_vs_best_simple_by_male": _paired(actual, fc["selected"], fc[best_simple], idx, level),
-        "analogues_vs_global_median": _paired(actual, fc[f"analogues_k{fp['analogue_k']}"], fc["global_median"], idx, level),
-        "nearest_analogue_vs_global_median": _paired(actual, fc["nearest_analogue"], fc["global_median"], idx, level),
-        "selected_vs_global_median": _paired(actual, fc["selected"], fc["global_median"], idx, level),
+        "gradient_boosting_vs_best_simple_by_male": _paired(actual, fc["gradient_boosting"], fc[best_simple], idx, level, idx_month),
+        "gradient_boosting_vs_best_simple_by_wape": _paired(actual, fc["gradient_boosting"], fc[best_simple_wape], idx, level, idx_month),
+        "gradient_boosting_vs_global_median": _paired(actual, fc["gradient_boosting"], fc["global_median"], idx, level, idx_month),
+        "gradient_boosting_vs_selected": _paired(actual, fc["gradient_boosting"], fc["selected"], idx, level, idx_month),
+        "calendar_vs_no_calendar_boosting": _paired(actual, fc["gradient_boosting_calendar"], fc["gradient_boosting"], idx, level, idx_month),
+        "selected_vs_selected_random_cv": _paired(actual, fc["selected"], fc["selected_random_cv"], idx, level, idx_month),
+        "selected_vs_best_simple_by_male": _paired(actual, fc["selected"], fc[best_simple], idx, level, idx_month),
+        "analogues_vs_global_median": _paired(actual, fc[f"analogues_k{fp['analogue_k']}"], fc["global_median"], idx, level, idx_month),
+        "nearest_analogue_vs_global_median": _paired(actual, fc["nearest_analogue"], fc["global_median"], idx, level, idx_month),
+        "selected_vs_global_median": _paired(actual, fc["selected"], fc["global_median"], idx, level, idx_month),
     }
     coverage = {}
     pi_names = [c[3:] for c in table.columns if c.startswith("lo_")]
@@ -314,9 +320,9 @@ def summarise_forecasts(table: pd.DataFrame, params: dict, method_names: list[st
         post[str(k)] = {
             "methods": block,
             "best_simple_by_male": best_simple_k,
-            "bass_vs_best_simple": _paired(rem, fck["bass"], fck[best_simple_k], idx, level),
-            "bass_bayes_vs_best_simple": _paired(rem, fck["bass_bayes"], fck[best_simple_k], idx, level),
-            "bass_bayes_vs_prelaunch_only": _paired(rem, fck["bass_bayes"], fck["prelaunch_only"], idx, level),
+            "bass_vs_best_simple": _paired(rem, fck["bass"], fck[best_simple_k], idx, level, idx_month),
+            "bass_bayes_vs_best_simple": _paired(rem, fck["bass_bayes"], fck[best_simple_k], idx, level, idx_month),
+            "bass_bayes_vs_prelaunch_only": _paired(rem, fck["bass_bayes"], fck["prelaunch_only"], idx, level, idx_month),
             "remaining_units": float(rem.sum()),
         }
     sel_counts = table.groupby("selected_method").size()

@@ -101,7 +101,7 @@ def test_attribute_features():
         index=["A", "B"],
     )
     x = F.attribute_features(meta, ["christmas", "storage", "other"])
-    assert x.loc["A"].tolist() == [1.0, 0.0, 12.0, 5.0, 6.0, 6.0, 1.0, 1.0]
+    assert x.loc["A"].tolist() == pytest.approx([1.0, 0.0, 12.0, 5.0, 6.0, 6.0, 1.0, 1.0])     # log(e) is not exactly 1 on every CPU
     assert x.loc["B"].tolist() == [0.0, 1.0, 12.0, 364.0, 2.0, 1.0, 0.0, 0.0]
     assert F.bundle_size("PACK OF 12 TISSUES") == 12 and F.bundle_size("BOX OF NOTHING") == 1
     assert F.days_to_christmas(pd.Timestamp("2011-12-25")) == 0
@@ -248,6 +248,21 @@ def test_bootstrap_ci_is_deterministic_and_brackets():
     assert (lo, hi) == M.bootstrap_ci(lambda r: x[r].mean(), M.bootstrap_indices(100, 500, seed=7))
     lo90, hi90 = M.bootstrap_ci(lambda r: x[r].mean(), idx, level=0.5)
     assert lo < lo90 < hi90 < hi
+
+
+def test_group_bootstrap_redraws_whole_months():
+    months = ["b", "a", "b", "c", "a", "b"]
+    samples = M.group_bootstrap_indices(months, 300, seed=7)
+    assert len(samples) == 300 and {len(s) for s in samples} > {6}          # month sizes differ, so sample sizes do too
+    for rows in samples:
+        count = np.bincount(rows, minlength=6)
+        assert count[0] == count[2] == count[5] and count[1] == count[4]    # a month comes in whole or not at all
+        assert count[0] + count[1] + count[3] == 3                          # as many months drawn as there are
+    # rows identical inside each month: resampling rows understates the spread
+    x = np.repeat([0.0, 1.0, 2.0, 3.0], 25)
+    lo, hi = M.bootstrap_ci(lambda r: x[r].mean(), M.bootstrap_indices(100, 2000, seed=7))
+    lo_g, hi_g = M.bootstrap_ci(lambda r: x[r].mean(), M.group_bootstrap_indices(x, 2000, seed=7))
+    assert hi_g - lo_g > 2 * (hi - lo)
 
 
 def test_wilson_interval():
