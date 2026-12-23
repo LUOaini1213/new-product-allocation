@@ -210,8 +210,8 @@ class GradientBoosting(Method):
     the distance to the nearest one; leave-one-out on the training rows).
 
     ``calendar=False`` (the default model) leaves out the launch month and the
-    days to Christmas: the training launches cover about one season at most,
-    so a calendar effect cannot be told apart from that season's own trend.
+    days to Christmas: the training launches cover about one year of launch
+    dates at most, so a calendar effect cannot be told apart from the trend over that year.
     ``calendar=True`` is kept as a recorded comparison.
     """
 

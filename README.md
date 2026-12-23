@@ -70,7 +70,7 @@ What the table says, plainly:
 - **Rule E2, which chooses the method from training launches only, is not distinguishable from the global median**: MALE differs by -0.065 [-0.134, 0.007], or [-0.233, 0.060] when whole launch months are resampled, which includes zero.
 - With hindsight, the best simple method is the median of the 10 nearest analogues. Against the global median its MALE differs by -0.092 [-0.157, -0.025] (better), but [-0.255, 0.021] when whole launch months are resampled, which includes zero. It is named best on the same held-out launches it is scored on, so this difference is optimistic.
 - **Gradient boosting does not beat the simple methods.** Against the best simple method its MALE differs by +0.087 [0.010, 0.168] (worse); against rule E2 by +0.060 [-0.015, 0.139] (not distinguishable); against the global median by -0.005 [-0.098, 0.083] (not distinguishable).
-- Adding calendar features (launch month, days to Christmas) to the boosting model changes MALE by +0.440 [0.336, 0.546] (worse): a likely reason is that the training launches cover about one season at most, so a calendar effect cannot be told apart from that season's own trend.
+- Adding calendar features (launch month, days to Christmas) to the boosting model changes MALE by +0.440 [0.336, 0.546] (worse): a likely reason is that the training launches cover about one year of launch dates at most, so a calendar effect cannot be told apart from the trend over that year.
 - Choosing the method by random-fold cross-validation would have picked the calendar boosting model for 305 of 437 launches and given MALE 1.525. The forward-chaining rule E2 picks the analogue median for 408 launches and gives 1.175 (difference -0.350 [-0.462, -0.240], better). The first version of this project used random folds; the rule was changed after that result was seen on the held-out launches, which is disclosed under Limitations.
 - Even the best method is rough: a MALE of 1.147 is a typical error factor of about e^1.147, and WAPE is 75%.
 
@@ -102,7 +102,7 @@ Target: units in the weeks after week k up to week 12, given sales in weeks 1-k.
 | Bass, scale from sales + prior | 0.744 [0.675, 0.821] | 0.661 [0.603, 0.724] | 0.466 [0.424, 0.511] | 0.462 [0.428, 0.498] |
 
 - The fitted imitation coefficient q sits at its lower bound (0.000001) at every origin, with p between 0.051 and 0.086: the average launch curve here is front-loaded with no later hump, so the Bass curve collapses to plain exponential saturation.
-- Bass with the scale taken from sales alone vs the best simple update (curve ratio): MALE difference +0.006 [-0.002, 0.014] at k = 2 (not distinguishable) and +0.012 [0.003, 0.021] at k = 4 (worse).
+- Bass with the scale taken from sales alone vs the best simple update (curve ratio): MALE difference +0.006 [-0.002, 0.014] at k = 2 (not distinguishable) and +0.012 [0.003, 0.021] at k = 4 (worse, but [-0.015, 0.036] when whole launch months are resampled, which includes zero).
 - Bass with the pre-launch forecast as a prior: -0.055 [-0.090, -0.021] at k = 2 (better, but [-0.119, 0.008] when whole launch months are resampled, which includes zero), -0.007 [-0.031, 0.015] at k = 4 (not distinguishable). The weight on sales is between 0.72 and 0.86, so the prior only matters while very little has been sold.
 - Any update from real sales is far better than staying with the pre-launch forecast.
 

@@ -240,7 +240,7 @@ def forecast_section(res: dict) -> str:
         f"- **Gradient boosting does not beat the simple methods.** Against the best simple method its MALE differs by {d_gb['male']:+.3f} {ci(d_gb['male_ci'])} "
         f"({f['gbm_vs_best']}); against rule E2 by {d_gs['male']:+.3f} {ci(d_gs['male_ci'])} ({f['gbm_vs_selected']}); against the global median by {d_med['male']:+.3f} {ci(d_med['male_ci'])} ({f['gbm_vs_median']}).",
         f"- Adding calendar features (launch month, days to Christmas) to the boosting model changes MALE by {d_cal['male']:+.3f} {ci(d_cal['male_ci'])} ({f['calendar_vs_plain']}): "
-        "a likely reason is that the training launches cover about one season at most, so a calendar effect cannot be told apart from that season's own trend.",
+        "a likely reason is that the training launches cover about one year of launch dates at most, so a calendar effect cannot be told apart from the trend over that year.",
         f"- Choosing the method by random-fold cross-validation would have picked the calendar boosting model for "
         f"{num(sel_cv.get('gradient_boosting_calendar', 0))} of {num(fc['test_launches'])} launches and given MALE {pre['selected_random_cv']['male']:.3f}. "
         f"The forward-chaining rule E2 picks the analogue median for {num(sel.get(best, 0))} launches and gives {pre['selected']['male']:.3f} "
@@ -306,7 +306,7 @@ def post_section(res: dict) -> str:
     out += [
         f"- {q_note}",
         f"- Bass with the scale taken from sales alone vs the best simple update (curve ratio): MALE difference {bf['male']:+.3f} {ci(bf['male_ci'])} at k = {kf} ({f['bass_first']}) "
-        f"and {bl['male']:+.3f} {ci(bl['male_ci'])} at k = {kl} ({f['bass_last']}).",
+        f"and {bl['male']:+.3f} {ci(bl['male_ci'])} at k = {kl} ({f['bass_last']}, but {month_ci(bl)}).",
         f"- Bass with the pre-launch forecast as a prior: {df['male']:+.3f} {ci(df['male_ci'])} at k = {kf} ({f['bayes_first']}, but {month_ci(df)}), "
         f"{dl['male']:+.3f} {ci(dl['male_ci'])} at k = {kl} ({f['bayes_last']}). The weight on sales is between {bs['weight_min']:.2f} and {bs['weight_max']:.2f}, "
         "so the prior only matters while very little has been sold.",
