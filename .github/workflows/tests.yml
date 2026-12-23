@@ -21,3 +21,8 @@ jobs:
         env:
           OMP_NUM_THREADS: "2"
         run: python -m pytest -q
+      - name: Re-run the pipeline and compare with results/
+        timeout-minutes: 15
+        env:
+          OMP_NUM_THREADS: "2"
+        run: python -m pytest -q -m slow tests/test_reproduce.py

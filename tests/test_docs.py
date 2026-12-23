@@ -46,6 +46,27 @@ def test_readme_first_line_and_sections(root):
     assert "CC BY 4.0" in text and "https://doi.org/10.24432/C5CG6D" in text
 
 
+def test_first_screen_reports_the_deployable_rule_and_the_cost_assumption(root):
+    """The headline must not present the method picked on the held-out launches as the forecast result,
+    nor the two-stage gain without the assumption that carries it."""
+    fc = json.loads((root / "results" / "forecast.json").read_text(encoding="utf-8"))
+    al = json.loads((root / "results" / "allocation.json").read_text(encoding="utf-8"))
+    screen = (root / "README.md").read_text(encoding="utf-8").split("## Data and licence")[0]
+    rows = {ln.split(" | ")[0]: ln for ln in screen.splitlines() if ln.startswith("| ")}
+    rule = next(v for k, v in rows.items() if "rule E2" in k)
+    d = fc["comparisons"]["selected_vs_global_median"]
+    assert f"{fc['pre_launch']['selected']['male']:.3f}" in rule and f"{d['male']:+.3f} [{d['male_ci'][0]:.3f}, {d['male_ci'][1]:.3f}]" in rule
+    assert ("not distinguishable" in rule) == (d["male_ci"][0] <= 0 <= d["male_ci"][1])
+    assert any("picked with hindsight" in k for k in rows)
+    eq = next(s for s in al["sensitivity"] if s["parameter"] == "dc_value" and s["value"] == al["params"]["salvage"])
+    caveat = next(v for k, v in rows.items() if "worth no more than stranded stock" in k)
+    for policy in ("newsvendor_two_stage", "newsvendor"):
+        assert f"{100 * eq[policy]['value_gain_vs_proportional']:+.2f}%" in caveat
+    assert ("falls below the one-shot split" in screen) == (eq["newsvendor_two_stage"]["value"] < eq["newsvendor"]["value"])
+    # the brief states the same ordering in fixed words
+    assert eq["newsvendor_two_stage"]["value"] < eq["newsvendor"]["value"]
+
+
 def test_brief_is_bilingual(root):
     text = (root / "docs" / "decision_brief.md").read_text(encoding="utf-8")
     assert "## English" in text and "## 中文" in text
@@ -226,7 +247,8 @@ def test_licence_sources_and_workflow(root):
         assert f["sha256"] in src
     assert hashes["source_url"] in src and "Could not verify" in src and "CC BY 4.0" in src
     wf = (root / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
-    assert "pip install -r requirements.txt" in wf and "pytest" in wf
+    assert "pip install -r requirements.txt" in wf and "pytest -q" in wf
+    assert "pytest -q -m slow tests/test_reproduce.py" in wf          # CI re-derives the results, not only the documents
     reqs = [ln for ln in (root / "requirements.txt").read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert reqs and all("==" in ln for ln in reqs)          # every requirement is pinned
     assert ".venv/" in (root / ".gitignore").read_text(encoding="utf-8")

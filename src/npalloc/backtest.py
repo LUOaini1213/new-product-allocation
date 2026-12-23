@@ -141,7 +141,8 @@ def run_launch(
     return out, extra
 
 
-def aggregate(outcomes: dict[str, list], price: np.ndarray, idx: np.ndarray, level: float = 0.95, reference: str = "proportional") -> dict:
+def aggregate(outcomes: dict[str, list], price: np.ndarray, idx: np.ndarray, level: float = 0.95, reference: str = "proportional",
+              idx_month=None) -> dict:
     """B4: fill rate, lost sales, leftover and value per policy, with paired bootstrap intervals vs the reference."""
     arr = {}
     for pol, outs in outcomes.items():
@@ -175,6 +176,8 @@ def aggregate(outcomes: dict[str, list], price: np.ndarray, idx: np.ndarray, lev
             lo, hi = M.bootstrap_ci(lambda r: dv[r].sum() / ref["value"][r].sum(), idx, level)
             block["value_gain_vs_proportional"] = float(dv.sum() / ref["value"].sum())
             block["value_gain_ci"] = [lo, hi]
+            if idx_month is not None:
+                block["value_gain_ci_month"] = list(M.bootstrap_ci(lambda r: dv[r].sum() / ref["value"][r].sum(), idx_month, level))
             block["value_gain_significant"] = bool(lo > 0 or hi < 0)
             block["launches_better"] = int((dv > 1e-9).sum())
             block["launches_worse"] = int((dv < -1e-9).sum())
@@ -231,7 +234,9 @@ def run(data: F.LaunchData, models: list[OriginModel], table: pd.DataFrame, para
         progress(f"allocation back-test on {n} launches")
     outcomes, extras = run_config(POLICIES, keep=True)
     level = fp["ci_level"]
-    main = aggregate(outcomes, price, idx, level)
+    month = [f"{o.origin:%Y-%m}" for o in models for _ in o.test_idx]
+    idx_month = M.group_bootstrap_indices(month, fp["bootstrap_reps"], fp["seed"] + 1)
+    main = aggregate(outcomes, price, idx, level, idx_month=idx_month)
     # calibration of the scenario model: value promised by the scenarios vs value realised
     for pol in ("proportional", "newsvendor"):
         promised = sum(expected_value(e[2]["first"][pol], e[2]["scen"], e[2]["stock"], e[1]) for e in extras)
@@ -270,6 +275,11 @@ def run(data: F.LaunchData, models: list[OriginModel], table: pd.DataFrame, para
         "launches_stock_below_demand": int((stock < demand).sum()),
         "mean_first_shipment_share": {
             pol: {nm: float(np.mean([e[2]["first"][pol][c] / max(e[2]["stock"], 1) for e in extras])) for c, nm in enumerate(names)}
+            for pol in ("proportional", "newsvendor", "oracle")
+        },
+        # pooled units, the same basis as demand_share
+        "first_shipment_unit_share": {
+            pol: {nm: float(sum(e[2]["first"][pol][c] for e in extras) / stock.sum()) for c, nm in enumerate(names)}
             for pol in ("proportional", "newsvendor", "oracle")
         },
         "demand_share": {nm: float(sum(o.demand[c] for o in outcomes["proportional"]) / demand.sum()) for c, nm in enumerate(names)},

@@ -33,7 +33,16 @@ def bootstrap_indices(n: int, reps: int, seed: int) -> np.ndarray:
     return rng.integers(0, n, size=(reps, n))
 
 
-def bootstrap_ci(stat, idx: np.ndarray, level: float = 0.95) -> tuple[float, float]:
+def group_bootstrap_indices(groups, reps: int, seed: int) -> list[np.ndarray]:
+    """M2: row samples that redraw whole groups (launch months) instead of single rows,
+    so that rows of one group are never treated as independent evidence."""
+    g = np.asarray(groups)
+    members = [np.flatnonzero(g == v) for v in np.unique(g)]
+    rng = np.random.default_rng(seed)
+    return [np.concatenate([members[i] for i in draw]) for draw in rng.integers(0, len(members), size=(reps, len(members)))]
+
+
+def bootstrap_ci(stat, idx, level: float = 0.95) -> tuple[float, float]:
     """M2: percentile interval of ``stat(rows)`` over bootstrap row samples ``idx``."""
     vals = np.array([stat(rows) for rows in idx])
     a = (1.0 - level) / 2.0

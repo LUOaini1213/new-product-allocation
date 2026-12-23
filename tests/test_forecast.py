@@ -250,6 +250,21 @@ def test_bootstrap_ci_is_deterministic_and_brackets():
     assert lo < lo90 < hi90 < hi
 
 
+def test_group_bootstrap_redraws_whole_months():
+    months = ["b", "a", "b", "c", "a", "b"]
+    samples = M.group_bootstrap_indices(months, 300, seed=7)
+    assert len(samples) == 300 and {len(s) for s in samples} > {6}          # month sizes differ, so sample sizes do too
+    for rows in samples:
+        count = np.bincount(rows, minlength=6)
+        assert count[0] == count[2] == count[5] and count[1] == count[4]    # a month comes in whole or not at all
+        assert count[0] + count[1] + count[3] == 3                          # as many months drawn as there are
+    # rows identical inside each month: resampling rows understates the spread
+    x = np.repeat([0.0, 1.0, 2.0, 3.0], 25)
+    lo, hi = M.bootstrap_ci(lambda r: x[r].mean(), M.bootstrap_indices(100, 2000, seed=7))
+    lo_g, hi_g = M.bootstrap_ci(lambda r: x[r].mean(), M.group_bootstrap_indices(x, 2000, seed=7))
+    assert hi_g - lo_g > 2 * (hi - lo)
+
+
 def test_wilson_interval():
     lo, hi = M.wilson(80, 100)
     assert lo == pytest.approx(0.7112, abs=1e-4) and hi == pytest.approx(0.8666, abs=1e-4)
