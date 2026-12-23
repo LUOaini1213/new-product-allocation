@@ -101,7 +101,7 @@ def test_attribute_features():
         index=["A", "B"],
     )
     x = F.attribute_features(meta, ["christmas", "storage", "other"])
-    assert x.loc["A"].tolist() == [1.0, 0.0, 12.0, 5.0, 6.0, 6.0, 1.0, 1.0]
+    assert x.loc["A"].tolist() == pytest.approx([1.0, 0.0, 12.0, 5.0, 6.0, 6.0, 1.0, 1.0])     # log(e) is not exactly 1 on every CPU
     assert x.loc["B"].tolist() == [0.0, 1.0, 12.0, 364.0, 2.0, 1.0, 0.0, 0.0]
     assert F.bundle_size("PACK OF 12 TISSUES") == 12 and F.bundle_size("BOX OF NOTHING") == 1
     assert F.days_to_christmas(pd.Timestamp("2011-12-25")) == 0

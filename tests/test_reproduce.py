@@ -13,21 +13,15 @@ import pytest
 from npalloc import backtest, pipeline
 
 
-def assert_close(a, b, path=""):
-    if isinstance(a, dict):
-        assert set(a) == set(b), path
-        for k in a:
-            if k == "seconds":
-                continue
-            assert_close(a[k], b[k], f"{path}.{k}")
-    elif isinstance(a, list):
-        assert len(a) == len(b), path
-        for i, (x, y) in enumerate(zip(a, b)):
-            assert_close(x, y, f"{path}[{i}]")
-    elif isinstance(a, float) or isinstance(b, float):
-        assert math.isclose(float(a), float(b), rel_tol=1e-6, abs_tol=1e-9), f"{path}: {a} != {b}"
-    else:
-        assert a == b, path
+def mismatches(a, b, path="") -> list[tuple[str, object, object]]:
+    """Every leaf of ``a`` (recomputed) that differs from ``b`` (committed)."""
+    if isinstance(a, dict) and isinstance(b, dict) and set(a) == set(b):
+        return [m for k in a if k != "seconds" for m in mismatches(a[k], b[k], f"{path}.{k}")]
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        return [m for i, (x, y) in enumerate(zip(a, b)) for m in mismatches(x, y, f"{path}[{i}]")]
+    if isinstance(a, float) and isinstance(b, float):
+        return [] if math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) else [(path, a, b)]
+    return [] if a == b else [(path, a, b)]
 
 
 @pytest.mark.slow
@@ -37,5 +31,6 @@ def test_pipeline_reproduces_committed_results(root, params):
     alloc, _ = backtest.run(data, models, table, params, root)
     want_fc = json.loads((root / "results" / "forecast.json").read_text(encoding="utf-8"))
     want_al = json.loads((root / "results" / "allocation.json").read_text(encoding="utf-8"))
-    assert_close(json.loads(json.dumps(fc, default=float)), want_fc, "forecast")
-    assert_close(json.loads(json.dumps(alloc, default=float)), want_al, "allocation")
+    bad = mismatches(json.loads(json.dumps(fc, default=float)), want_fc, "forecast")
+    bad += mismatches(json.loads(json.dumps(alloc, default=float)), want_al, "allocation")
+    assert not bad, "\n".join(f"{p}: {x} != {y}" for p, x, y in bad)
