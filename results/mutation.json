@@ -9,10 +9,10 @@
     "date": "2026-12-23",
     "killed": 86,
     "mutants": 86,
-    "seconds": 216,
+    "seconds": 288,
     "survived": 0,
     "survivors": [],
-    "tests_passed": 133
+    "tests_passed": 134
   },
   "first_run": {
     "control_killed": true,
@@ -75,6 +75,6 @@
     ],
     "tests_passed": 122
   },
-  "tests_passed": 133,
+  "tests_passed": 134,
   "tool": "scripts/mutate.py (hand-written mutants in scripts/mutants.py; a mutant is killed when pytest fails)"
 }

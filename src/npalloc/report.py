@@ -527,6 +527,8 @@ def render_readme(res: dict) -> str:
         "- The first-stage shipment of the two-stage policy is a heuristic (one-shot marginal allocation on the non-reserved stock), not an optimal two-stage stochastic programme.",
         "- The reproduction test of the full pipeline starts from `data/derived` and is marked slow: `python -m pytest` leaves it out, GitHub Actions runs it as a second step. "
         "Rebuilding `data/derived` from the raw UCI file is not part of CI.",
+        "- Results that involve gradient boosting are not bit-identical across CPUs: rounding in the last bits can move a tree split. Rule E2 chose a boosting model at one origin, "
+        "so its scores and the allocation figures move slightly as well. The reproduction test allows bounded differences there (`tests/test_reproduce.py`) and requires every interval to stay on the same side of zero.",
         "",
         "## 中文摘要",
         "",
